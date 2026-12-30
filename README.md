@@ -104,5 +104,5 @@ CIFAR-10 IMAGE CLASSIFIER/
 
 ## 🎯 Marking Components Checked
 - **Component A:** Technical completion (`DL_PR4A.ipynb` with all 6 tasks executed successfully)
-- **Component B:** Recorded video explanation (face + screen, 5–10 min walkthrough)
-- **Component C:** GitHub repository + `README.md` with all topic descriptions, plots gallery, results table, and video link.
+- **Component B:** Recorded Video Explanation: [Add Video Link Here]
+- **Component C:** GitHub repository + `README.md` with all topic descriptions, plots gallery, results table.
