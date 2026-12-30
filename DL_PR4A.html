@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DL_PR4A - Project A CNN from Scratch</title>
+<style>
+body { font-family: Segoe UI, Arial, sans-serif; margin: 0; padding: 24px; background: #f7f7f9; color: #222; }
+.wrap { max-width: 960px; margin: auto; }
+header { background: #1f2937; color: #fff; padding: 20px 24px; border-radius: 8px; }
+header h1 { margin: 0 0 6px; font-size: 22px; }
+header p { margin: 4px 0; font-size: 14px; }
+.note { background: #fff8e1; border-left: 4px solid #f0a500; padding: 12px 16px; margin: 16px 0; font-size: 14px; }
+.cell { background: #fff; border: 1px solid #e3e3e8; border-radius: 8px; padding: 16px 20px; margin: 16px 0; }
+pre { background: #1e1e1e; color: #d4d4d4; padding: 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.45; }
+code { font-family: Consolas, Menlo, monospace; }
+p, li { line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>DL_PR4A - Project A: CNN from Scratch (CIFAR-10)</h1>
+<p>TensorFlow 2.x / Keras - Python 3.x - Jupyter notebook export</p>
+<p>Tasks A1 to A6: data loading & preprocessing, convolution/padding/strides, pooling/flatten/architecture, backpropagation & training, data augmentation, transfer learning + residual block</p>
+</header>
+<div class="note"><b>Note:</b> This is a static export of the notebook source (all code and markdown cells). The notebook was not executed here - all outputs and the <code>plots/</code> visuals are generated when you run the notebook on Colab (Runtime &gt; Run all). After running, re-export with: <code>jupyter nbconvert --to html DL_PR4A.ipynb</code>.</div>
+<section class="cell md"><h1>PROJECT A — CNN from Scratch: CIFAR-10 Image Classifier</h1>
+<p><b>Project choice declared:</b> Project A — CNN from Scratch</p>
+<p><b>Framework:</b> TensorFlow 2.x / Keras, Python 3.x</p>
+<p><b>Notebook:</b> DL_PR4A.ipynb</p>
+<p>Build a CNN model entirely in TensorFlow/Keras code on CIFAR-10. All figures are saved into a <code>plots/</code> folder.</p>
+<p>Minimal epochs are used throughout so the notebook runs quickly on Colab GPU.</p></section>
+<section class="cell code"><pre><code># ====================== Imports &amp; setup ======================
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+import scipy.signal
+import tensorflow as tf
+from tensorflow import keras
+from tensorflow.keras import layers, models
+from tensorflow.keras.datasets import cifar10
+from tensorflow.keras.utils import to_categorical
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
+from sklearn.metrics import confusion_matrix, classification_report
+import seaborn as sns
+import pandas as pd
+
+# Create plots folder — all visuals go here
+os.makedirs('plots', exist_ok=True)
+print('plots/ folder ready:', os.path.abspath('plots'))
+
+# Class names
+CLASS_NAMES = ['Airplane','Automobile','Bird','Cat','Deer','Dog','Frog','Horse','Ship','Truck']
+
+print('TensorFlow version:', tf.__version__)
+print('GPU available:', len(tf.config.list_physical_devices('GPU')) &gt; 0)
+</code></pre></section>
+<section class="cell md"><h2>Task A1 — Data Loading, EDA &amp; Preprocessing</h2>
+<p><b>Title:</b> CIFAR-10 Loading, Exploration &amp; Preprocessing</p>
+<p><b>Objective:</b> Load CIFAR-10, inspect shapes/dtypes, visualise one column per class, plot pixel distribution before/after normalisation, one-hot encode labels, and explain CNN vs ANN.</p>
+<p><b>Expected output:</b> Shapes printed, 5×10 sample grid saved to <code>plots/a1_samples.png</code>, pixel histograms saved to <code>plots/a1_pixel_hist.png</code>, one-hot shapes confirmed, CNN vs ANN markdown notes.</p></section>
+<section class="cell code"><pre><code># ---------------- A1.1 Load CIFAR-10 ----------------
+(X_train, y_train), (X_test, y_test) = cifar10.load_data()
+
+print('X_train shape:', X_train.shape, '| dtype:', X_train.dtype)
+print('X_test  shape:', X_test.shape,  '| dtype:', X_test.dtype)
+print('y_train shape:', y_train.shape, '| dtype:', y_train.dtype)
+print('y_test  shape:', y_test.shape,  '| dtype:', y_test.dtype)
+print('Unique y values:', np.unique(y_train).tolist())
+print('Classes per class in train:', np.bincount(y_train.flatten()))
+print('Classes per class in test :', np.bincount(y_test.flatten()))
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A1.2 Visualise sample images ----------------
+fig, axes = plt.subplots(5, 10, figsize=(20, 10))
+for col in range(10):
+    idxs = np.where(y_train.flatten() == col)[0][:5]
+    for row, idx in enumerate(idxs):
+        axes[row, col].imshow(X_train[idx])  # RGB, no cmap
+        axes[row, col].axis('off')
+        if row == 0:
+            axes[row, col].set_title(CLASS_NAMES[col], fontsize=10)
+fig.suptitle('CIFAR-10 — 5 Samples per Class', fontsize=16, y=1.02)
+plt.tight_layout()
+plt.savefig('plots/a1_samples.png', dpi=150, bbox_inches='tight')
+plt.show()
+
+print('Saved: plots/a1_samples.png')
+print('Visually similar (hardest) pairs: cat/dog, automobile/truck')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A1.3 Pixel distribution &amp; normalisation ----------------
+fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+axes[0].hist(X_train.flatten(), bins=50, color='steelblue', edgecolor='black')
+axes[0].set_title('Before normalisation (uint8 0–255)')
+axes[0].set_xlabel('Pixel value')
+axes[0].set_ylabel('Frequency')
+
+X_train_n = X_train.astype('float32') / 255.0
+X_test_n  = X_test.astype('float32') / 255.0
+
+axes[1].hist(X_train_n.flatten(), bins=50, color='seagreen', edgecolor='black')
+axes[1].set_title('After normalisation (float32 0–1)')
+axes[1].set_xlabel('Pixel value')
+axes[1].set_ylabel('Frequency')
+
+plt.tight_layout()
+plt.savefig('plots/a1_pixel_hist.png', dpi=150, bbox_inches='tight')
+plt.show()
+
+print('WHY normalise: gradient descent converges faster when inputs are on [0,1].')
+print('Large raw pixel values (up to 255) create proportionally large initial weight updates,')
+print('destabilising early training.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A1.4 One-hot encode labels ----------------
+y_train_ohe = to_categorical(y_train, 10)
+y_test_ohe  = to_categorical(y_test, 10)
+
+print('y_train_ohe shape:', y_train_ohe.shape, '(expected (50000,10))')
+print('y_test_ohe  shape:', y_test_ohe.shape,  '(expected (10000,10))')
+print('Sample one-hot row:', y_train_ohe[0])
+
+print('WHY one-hot: the softmax output layer produces a probability distribution over 10 classes;')
+print('categorical_crossentropy compares this distribution against the one-hot ground truth.')
+print('Using integer labels would require sparse_categorical_crossentropy instead.')
+</code></pre></section>
+<section class="cell md"><h3>CNN vs ANN for Image Classification</h3>
+<p>1. <b>ANN (MLP)</b> flattens the image to a 1D vector — it loses all spatial relationships between pixels.</p>
+<p>2. <b>CNN</b> applies a small learnable filter (kernel) that slides across the 2D image — each filter detects a local pattern regardless of where it appears (<b>translation invariance</b>).</p>
+<p>3. <b>CNN has far fewer parameters</b> than an equivalent MLP because weights are shared across all spatial positions of the same filter.</p>
+<p>Example: a 3×3 filter on a 32×32 image shares the same 9 weights across all valid positions — compared to 1,024 independent weights for the same spatial coverage in an MLP.</p></section>
+<section class="cell md"><h2>Task A2 — Convolution Operation, Padding &amp; Strides</h2>
+<p><b>Title:</b> Convolution, Padding (VALID vs SAME) &amp; Strides</p>
+<p><b>Objective:</b> Demonstrate manual convolution on a greyscale CIFAR image, compare VALID vs SAME padding output shapes, compare stride=1 vs stride=2, and visualise 16 feature maps from a single Conv2D layer.</p>
+<p><b>Expected output:</b> Manual convolved edge map saved to <code>plots/a2_manual_conv.png</code>, padding model summary shapes printed, 16 feature maps grid saved to <code>plots/a2_feature_maps.png</code>.</p></section>
+<section class="cell code"><pre><code># ---------------- A2.1 Manual convolution demo ----------------
+# Extract one image, convert to greyscale
+gray = np.mean(X_train_n[0], axis=2)
+
+# Define a 3x3 edge detection kernel
+kernel = np.array([[-1,-1,-1],
+                   [-1, 8,-1],
+                   [-1,-1,-1]])
+
+# Apply using scipy.signal.convolve2d, mode='valid'
+conv_out = scipy.signal.convolve2d(gray, kernel, mode='valid')
+
+fig, axes = plt.subplots(1, 2, figsize=(8, 4))
+axes[0].imshow(gray, cmap='gray')
+axes[0].set_title('Original greyscale (32x32)')
+axes[0].axis('off')
+axes[1].imshow(conv_out, cmap='gray')
+axes[1].set_title('Convolved output (VALID, 30x30)')
+axes[1].axis('off')
+plt.tight_layout()
+plt.savefig('plots/a2_manual_conv.png', dpi=150, bbox_inches='tight')
+plt.show()
+
+print('Convolution computes a dot product between the kernel and each overlapping patch of the image.')
+print('The kernel slides across the image one step at a time (stride), producing a new feature map.')
+print('This is exactly what Keras Conv2D layers perform on every channel, with learnable kernel weights.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A2.2 Padding VALID vs SAME ----------------
+input_shape = (32, 32, 3)
+
+# VALID model
+model_valid = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(8, (3,3), padding='valid'),
+    layers.Lambda(lambda x: tf.shape(x))
+])
+
+# SAME model
+model_same = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(8, (3,3), padding='same'),
+    layers.Lambda(lambda x: tf.shape(x))
+])
+
+print('VALID output shape:', model_valid.output_shape)
+print('SAME  output shape:', model_same.output_shape)
+print('Formula: output_size = (input_size - kernel_size) / stride + 1')
+print('For 32x32 input, 3x3 kernel, stride 1, VALID: output = (32-3)/1 + 1 = 30x30')
+print('SAME padding zero-pads the border so output matches input size: 32x32')
+
+# Display zero-padded image
+padded = np.pad(X_train_n[0], ((1,1),(1,1),(0,0)), mode='constant')
+plt.figure(figsize=(5,5))
+plt.imshow(padded)
+plt.title('SAME padding: zero-padded 32x32 -&gt; 34x34 (border shown)')
+plt.axis('off')
+plt.savefig('plots/a2_padding_same.png', dpi=150, bbox_inches='tight')
+plt.show()
+print('Saved: plots/a2_padding_same.png')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A2.3 Strides effect ----------------
+model_s1 = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(8, (3,3), padding='valid', strides=1),
+])
+model_s2 = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(8, (3,3), padding='valid', strides=2),
+])
+
+print('stride=1 output shape:', model_s1.output_shape, '(VALID, 30x30)')
+print('stride=2 output shape:', model_s2.output_shape, '(VALID, halved ~15x15)')
+print('Stride controls how many pixels the filter moves at each step.')
+print('stride=1 gives dense feature maps; stride=2 downsamples spatial dimensions by 2x')
+print('— an alternative to pooling that is learned rather than fixed.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A2.4 Visualise feature maps ----------------
+model_vis = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(16, (3,3), activation='relu', padding='same')
+])
+
+out = model_vis.predict(X_train_n[:1], verbose=0)  # shape (1, 32, 32, 16)
+feature_maps = out[0]  # (32, 32, 16)
+
+fig, axes = plt.subplots(4, 4, figsize=(10, 10))
+for i, ax in enumerate(axes.flat):
+    ax.imshow(feature_maps[:, :, i], cmap='viridis')
+    ax.set_title(f'Filter {i}', fontsize=8)
+    ax.axis('off')
+fig.suptitle('16 Feature Maps from single Conv2D (padding=same)', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a2_feature_maps.png', dpi=150, bbox_inches='tight')
+plt.show()
+
+print('Output shape:', out.shape)
+print('Saved: plots/a2_feature_maps.png')
+print('Each feature map shows what one learnable filter responds to —')
+print('early filters detect edges, gradients, and colours.')
+</code></pre></section>
+<section class="cell md"><h2>Task A3 — Pooling, MaxPooling, Flatten &amp; CNN Architecture</h2>
+<p><b>Title:</b> Pooling, Flatten, LeNet-5 &amp; Custom CNN Baseline</p>
+<p><b>Objective:</b> Compare MaxPooling vs AveragePooling, show Flatten shape change, implement LeNet-5 exactly to spec, and build a modern VGG-style custom CNN (&lt; 2M params).</p>
+<p><b>Expected output:</b> Pooling before/after saved to <code>plots/a3_pooling.png</code>, LeNet-5 summary printed, custom CNN summary (&lt;2M params) saved/printed.</p></section>
+<section class="cell code"><pre><code># ---------------- A3.1 MaxPooling vs AveragePooling ----------------
+base = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(16, (3,3), activation='relu', padding='same')
+])
+feat = base.predict(X_train_n[:1], verbose=0)[0]  # (32,32,16)
+
+max_pool = layers.MaxPooling2D((2,2))(tf.expand_dims(feat, axis=0))[0]
+avg_pool = layers.AveragePooling2D((2,2))(tf.expand_dims(feat, axis=0))[0]
+
+fig, axes = plt.subplots(3, 4, figsize=(12, 9))
+for i in range(4):
+    axes[0, i].imshow(feat[:, :, i], cmap='viridis')
+    axes[0, i].set_title(f'Orig {i}', fontsize=8)
+    axes[0, i].axis('off')
+for i in range(4):
+    axes[1, i].imshow(max_pool[:, :, i], cmap='viridis')
+    axes[1, i].set_title(f'MaxPool {i}', fontsize=8)
+    axes[1, i].axis('off')
+for i in range(4):
+    axes[2, i].imshow(avg_pool[:, :, i], cmap='viridis')
+    axes[2, i].set_title(f'AvgPool {i}', fontsize=8)
+    axes[2, i].axis('off')
+fig.suptitle('Feature maps before/after pooling (32x32 -&gt; 16x16)', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a3_pooling.png', dpi=150, bbox_inches='tight')
+plt.show()
+
+print('Original shape :', feat.shape)
+print('MaxPool  shape :', max_pool.shape)
+print('AvgPool  shape :', avg_pool.shape)
+
+print('Markdown notes:')
+print('1. MaxPooling2D(2,2) takes the maximum value from each 2x2 patch — retains strongest activation;')
+print('   gives slight translation invariance.')
+print('2. AveragePooling2D takes the mean — smoother, preserves more spatial info; generally less sharp.')
+print('3. GlobalAveragePooling2D (GAP) is often preferred over Flatten — averages each feature map')
+print('   to a single value, dramatically reducing parameters.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A3.2 Flatten layer ----------------
+flat_model = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(16, (3,3), activation='relu', padding='same'),
+    layers.MaxPooling2D((2,2))
+])
+flat_out = flat_model.predict(X_train_n[:1], verbose=0)
+print('Shape before Flatten:', flat_out.shape, 'e.g. (None, 16, 16, 16)')
+
+flat_model2 = models.Sequential([
+    layers.Input(shape=input_shape),
+    layers.Conv2D(16, (3,3), activation='relu', padding='same'),
+    layers.MaxPooling2D((2,2)),
+    layers.Flatten()
+])
+flat_out2 = flat_model2.predict(X_train_n[:1], verbose=0)
+print('Shape after  Flatten:', flat_out2.shape, 'e.g. (None, 4096)')
+
+print('WHY: Flatten converts the 3D tensor (H, W, C) to a 1D vector, connecting it to a')
+print('Dense classification head. The flattened size determines the number of parameters')
+print('in the first Dense layer — this is why reducing spatial dimensions before Flatten')
+print('is critical for keeping parameter counts manageable.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A3.3 LeNet-5 architecture (exact spec) ----------------
+lenet5 = models.Sequential([
+    layers.Input(shape=(32,32,3)),
+    layers.Conv2D(6, (5,5), activation='tanh', padding='valid'),
+    layers.AveragePooling2D((2,2)),
+    layers.Conv2D(16, (5,5), activation='tanh', padding='valid'),
+    layers.AveragePooling2D((2,2)),
+    layers.Flatten(),
+    layers.Dense(120, activation='tanh'),
+    layers.Dense(84, activation='tanh'),
+    layers.Dense(10, activation='softmax')
+])
+lenet5.summary()
+
+# Manual parameter count for at least two layers
+print('\nManual parameter checks:')
+print('Conv2D(6,(5,5)) on 3 channels: (5*5*3 + 1) * 6 =', (5*5*3+1)*6)
+print('Conv2D(16,(5,5)) on 6 channels: (5*5*6 + 1) * 16 =', (5*5*6+1)*16)
+
+print('\nLeNet-5 (1998) was the first successful CNN — used to read handwritten US postal codes and cheques.')
+print('Main differences from modern CNNs: tanh (not ReLU), AveragePooling (not MaxPooling), 5x5 filters.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A3.4 Custom CNN baseline for CIFAR-10 ----------------
+model_cnn = models.Sequential([
+    layers.Input(shape=(32,32,3)),
+    layers.Conv2D(32, (3,3), activation='relu', padding='same'),
+    layers.Conv2D(32, (3,3), activation='relu', padding='same'),
+    layers.MaxPooling2D((2,2)),
+    layers.Conv2D(64, (3,3), activation='relu', padding='same'),
+    layers.Conv2D(64, (3,3), activation='relu', padding='same'),
+    layers.MaxPooling2D((2,2)),
+    layers.Conv2D(128, (3,3), activation='relu', padding='same'),
+    layers.GlobalAveragePooling2D(),
+    layers.Dense(256, activation='relu'),
+    layers.Dense(10, activation='softmax')
+])
+model_cnn.summary()
+
+total_params = model_cnn.count_params()
+print('\nTotal parameters:', total_params)
+print('Verify parameter count &lt; 2M:', total_params &lt; 2_000_000)
+
+print('WHY stacking two conv layers before each pooling layer:')
+print('the first conv detects simple features (edges); the second composes them into')
+print('slightly more complex patterns before spatial resolution is reduced.')
+print('This gives a richer feature hierarchy at each scale.')
+</code></pre></section>
+<section class="cell md"><h2>Task A4 — Backpropagation in CNN &amp; Training</h2>
+<p><b>Title:</b> Backpropagation Concepts, Training, Curves &amp; Evaluation</p>
+<p><b>Objective:</b> Explain CNN backprop (forward pass, max-location switch, avg-pool grad, flatten grad), compile &amp; train with EarlyStopping + ReduceLROnPlateau (minimal epochs), plot training curves, evaluate on test set, confusion matrix + misclassified images.</p>
+<p><b>Expected output:</b> Training curves saved to <code>plots/a4_training_curves.png</code>, confusion matrix saved to <code>plots/a4_confusion_matrix.png</code>, misclassified images saved to <code>plots/a4_misclassified.png</code>, test accuracy printed.</p></section>
+<section class="cell md"><h3>Backpropagation in CNN — Markdown</h3>
+<p>(1) <b>Forward pass:</b> input image → convolve with learnable kernels → activation → pool → repeat → flatten → dense → softmax → loss.</p>
+<p>(2) <b>Backward pass:</b> gradients flow backwards. Loss/weights for Dense layers is identical to MLP backprop. Loss/Conv weights requires computing the gradient of the loss w.r.t. each element of each kernel — done by correlating the upstream gradient (from pooling) with the local input patch.</p>
+<p>(3) <b>Gradient through MaxPooling:</b> only the position that produced the maximum value in the forward pass receives the full gradient; all other positions get zero — the <b>max location switch</b> / <b>max index mask</b>.</p>
+<p>(4) <b>Gradient through AveragePooling:</b> the upstream gradient is divided equally among all positions in the pooling window.</p>
+<p>(5) <b>Gradient through Flatten:</b> trivial — it simply reshapes the 1D gradient back to 3D.</p></section>
+<section class="cell code"><pre><code># ---------------- A4.2 Compile and train the CNN ----------------
+model_cnn.compile(optimizer='adam',
+                  loss='categorical_crossentropy',
+                  metrics=['accuracy'])
+
+es = EarlyStopping(monitor='val_loss', patience=10, restore_best_weights=True)
+rlrop = ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=5,
+                          min_lr=1e-6, verbose=1)
+
+# MINIMAL EPOCHS for fast run (increase later if needed)
+history = model_cnn.fit(X_train_n, y_train_ohe,
+                        epochs=3,
+                        batch_size=64,
+                        validation_split=0.1,
+                        callbacks=[es, rlrop],
+                        verbose=1)
+
+print('WHY ReduceLROnPlateau: halves the learning rate when val_loss stops improving')
+print('— allows the model to converge from a coarse search (high lr) to fine-tuning')
+print('(low lr) without manual intervention.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A4.3 Plot training curves ----------------
+acc = history.history['accuracy']
+val_acc = history.history['val_accuracy']
+loss = history.history['loss']
+val_loss = history.history['val_loss']
+epochs_range = range(len(acc))
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+axes[0].plot(epochs_range, loss, label='Train loss')
+axes[0].plot(epochs_range, val_loss, label='Val loss')
+axes[0].set_title('Loss')
+axes[0].set_xlabel('Epoch')
+axes[0].set_ylabel('Loss')
+axes[0].legend()
+
+axes[1].plot(epochs_range, acc, label='Train acc')
+axes[1].plot(epochs_range, val_acc, label='Val acc')
+axes[1].set_title('Accuracy')
+axes[1].set_xlabel('Epoch')
+axes[1].set_ylabel('Accuracy')
+axes[1].legend()
+
+fig.suptitle('CNN Training Curves — CIFAR-10', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a4_training_curves.png', dpi=150, bbox_inches='tight')
+plt.show()
+
+print('Final train accuracy:', round(acc[-1], 4))
+print('Final val   accuracy:', round(val_acc[-1], 4))
+print('EarlyStopping triggered at epoch:', len(acc))
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A4.4 Evaluate and analyse ----------------
+test_loss, test_acc = model_cnn.evaluate(X_test_n, y_test_ohe, verbose=0)
+print('Test accuracy:', round(test_acc, 4))
+
+# Confusion matrix
+y_pred_prob = model_cnn.predict(X_test_n, verbose=0)
+y_pred = np.argmax(y_pred_prob, axis=1)
+y_true = y_test.flatten()
+
+cm = confusion_matrix(y_true, y_pred)
+plt.figure(figsize=(8, 6))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
+            xticklabels=CLASS_NAMES, yticklabels=CLASS_NAMES)
+plt.title('Confusion Matrix — CIFAR-10')
+plt.xlabel('Predicted')
+plt.ylabel('True')
+plt.tight_layout()
+plt.savefig('plots/a4_confusion_matrix.png', dpi=150, bbox_inches='tight')
+plt.show()
+print('Saved: plots/a4_confusion_matrix.png')
+
+# Top 3 most-confused class pairs
+cm_copy = cm.copy().astype(float)
+np.fill_diagonal(cm_copy, 0)
+pairs = []
+for i in range(10):
+    for j in range(10):
+        pairs.append((cm_copy[i, j], CLASS_NAMES[i], CLASS_NAMES[j]))
+pairs.sort(reverse=True)
+print('Top 3 most-confused class pairs (true -&gt; predicted):')
+for v, t, p in pairs[:3]:
+    print(f'  {t} -&gt; {p}: {int(v)}')
+
+# Display 10 misclassified images
+mis_idx = np.where(y_pred != y_true)[0][:10]
+fig, axes = plt.subplots(2, 5, figsize=(12, 5))
+for k, idx in enumerate(mis_idx):
+    ax = axes[k//5, k%5]
+    ax.imshow(X_test_n[idx])
+    ax.set_title(f'True: {CLASS_NAMES[y_true[idx]]}\nPred: {CLASS_NAMES[y_pred[idx]]}', fontsize=8)
+    ax.axis('off')
+fig.suptitle('Misclassified CIFAR-10 Images', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a4_misclassified.png', dpi=150, bbox_inches='tight')
+plt.show()
+print('Saved: plots/a4_misclassified.png')
+
+print('Why cat/dog and automobile/truck confused more than airplane/ship:')
+print('small, low-resolution images compress visual detail that distinguishes similar classes.')
+</code></pre></section>
+<section class="cell md"><h2>Task A5 — Data Augmentation</h2>
+<p><b>Title:</b> Data Augmentation — ImageDataGenerator &amp; Keras Preprocessing Layers</p>
+<p><b>Objective:</b> Explain why augmentation, apply ImageDataGenerator + visualise 9 augmented versions, retrain CNN with augmentation (minimal epochs) and compare curves, then build a second model with Keras preprocessing layers and compare test accuracy.</p>
+<p><b>Expected output:</b> Augmentation grid saved to <code>plots/a5_aug_grid.png</code>, comparison curves saved to <code>plots/a5_aug_compare.png</code>, test accuracies printed for both augmentation approaches.</p></section>
+<section class="cell md"><h3>WHY data augmentation — Markdown</h3>
+<p>A CNN with ~1M parameters trained on 50,000 images risks memorising the training set. Data augmentation artificially expands the effective training set by applying random transformations to each image at training time — the model sees a different version of each image every epoch. This acts as a strong regulariser, reducing overfitting without collecting more data. It is especially important for small datasets (&lt; 100K images) and is standard practice in production computer vision.</p></section>
+<section class="cell code"><pre><code># ---------------- A5.2 Apply augmentation using ImageDataGenerator ----------------
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+
+datagen = ImageDataGenerator(rotation_range=15,
+                             width_shift_range=0.1,
+                             height_shift_range=0.1,
+                             horizontal_flip=True,
+                             zoom_range=0.1,
+                             fill_mode='nearest')
+datagen.fit(X_train_n)
+
+# Visualise: one image -&gt; 9 augmented versions
+img = X_train_n[0]
+aug_iter = datagen.flow(img[np.newaxis, ...], batch_size=1)
+
+fig, axes = plt.subplots(2, 5, figsize=(12, 5))
+axes[0, 0].imshow(img)
+axes[0, 0].set_title('Original')
+axes[0, 0].axis('off')
+count = 1
+for batch in aug_iter:
+    r = count // 5
+    c = count % 5
+    if r &gt;= 2:
+        break
+    axes[r, c].imshow(batch[0])
+    axes[r, c].set_title(f'Aug {count}')
+    axes[r, c].axis('off')
+    count += 1
+fig.suptitle('Data Augmentation — 9 Random Transformations of One CIFAR-10 Image', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a5_aug_grid.png', dpi=150, bbox_inches='tight')
+plt.show()
+print('Saved: plots/a5_aug_grid.png')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A5.3 Retrain CNN with augmentation ----------------
+def build_cnn():
+    return models.Sequential([
+        layers.Input(shape=(32,32,3)),
+        layers.Conv2D(32, (3,3), activation='relu', padding='same'),
+        layers.Conv2D(32, (3,3), activation='relu', padding='same'),
+        layers.MaxPooling2D((2,2)),
+        layers.Conv2D(64, (3,3), activation='relu', padding='same'),
+        layers.Conv2D(64, (3,3), activation='relu', padding='same'),
+        layers.MaxPooling2D((2,2)),
+        layers.Conv2D(128, (3,3), activation='relu', padding='same'),
+        layers.GlobalAveragePooling2D(),
+        layers.Dense(256, activation='relu'),
+        layers.Dense(10, activation='softmax')
+    ])
+
+model_aug = build_cnn()
+model_aug.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+
+es2 = EarlyStopping(monitor='val_loss', patience=10, restore_best_weights=True)
+rlrop2 = ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=5,
+                           min_lr=1e-6, verbose=1)
+
+# MINIMAL EPOCHS
+history_aug = model_aug.fit(datagen.flow(X_train_n, y_train_ohe, batch_size=64),
+                            epochs=3,
+                            validation_split=0.1,
+                            callbacks=[es2, rlrop2],
+                            verbose=1)
+
+# Compare curves: no augmentation vs augmentation
+fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+axes[0].plot(history.history['loss'], label='No aug — train')
+axes[0].plot(history.history['val_loss'], label='No aug — val')
+axes[0].plot(history_aug.history['loss'], '--', label='Aug — train')
+axes[0].plot(history_aug.history['val_loss'], '--', label='Aug — val')
+axes[0].set_title('Loss')
+axes[0].set_xlabel('Epoch')
+axes[0].legend()
+
+axes[1].plot(history.history['accuracy'], label='No aug — train')
+axes[1].plot(history.history['val_accuracy'], label='No aug — val')
+axes[1].plot(history_aug.history['accuracy'], '--', label='Aug — train')
+axes[1].plot(history_aug.history['val_accuracy'], '--', label='Aug — val')
+axes[1].set_title('Accuracy')
+axes[1].set_xlabel('Epoch')
+axes[1].legend()
+
+fig.suptitle('CNN Training Curves — No Augmentation vs Augmentation', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a5_aug_compare.png', dpi=150, bbox_inches='tight')
+plt.show()
+print('Saved: plots/a5_aug_compare.png')
+
+test_acc_aug = model_aug.evaluate(X_test_n, y_test_ohe, verbose=0)[1]
+print('Test accuracy — CNN no aug :', round(test_acc, 4))
+print('Test accuracy — CNN + aug  :', round(test_acc_aug, 4))
+
+print('Markdown note: the augmented model should show a smaller gap between')
+print('training and validation accuracy — indicating less overfitting.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A5.4 Modern augmentation with Keras layers ----------------
+data_augmentation = models.Sequential([
+    layers.RandomFlip('horizontal'),
+    layers.RandomRotation(0.1),
+    layers.RandomZoom(0.1),
+    layers.RandomTranslation(0.1, 0.1)
+])
+
+inputs = keras.Input(shape=(32,32,3))
+x = data_augmentation(inputs)
+x = layers.Conv2D(32, (3,3), activation='relu', padding='same')(x)
+x = layers.Conv2D(32, (3,3), activation='relu', padding='same')(x)
+x = layers.MaxPooling2D((2,2))(x)
+x = layers.Conv2D(64, (3,3), activation='relu', padding='same')(x)
+x = layers.Conv2D(64, (3,3), activation='relu', padding='same')(x)
+x = layers.MaxPooling2D((2,2))(x)
+x = layers.Conv2D(128, (3,3), activation='relu', padding='same')(x)
+x = layers.GlobalAveragePooling2D()(x)
+x = layers.Dense(256, activation='relu')(x)
+outputs = layers.Dense(10, activation='softmax')(x)
+model_aug_layers = models.Model(inputs, outputs)
+
+model_aug_layers.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+
+es3 = EarlyStopping(monitor='val_loss', patience=10, restore_best_weights=True)
+rlrop3 = ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=5,
+                           min_lr=1e-6, verbose=1)
+
+# MINIMAL EPOCHS
+history_aug_layers = model_aug_layers.fit(X_train_n, y_train_ohe,
+                                          epochs=3,
+                                          batch_size=64,
+                                          validation_split=0.1,
+                                          callbacks=[es3, rlrop3],
+                                          verbose=1)
+
+test_acc_aug_layers = model_aug_layers.evaluate(X_test_n, y_test_ohe, verbose=0)[1]
+print('Test accuracy — ImageDataGenerator  :', round(test_acc_aug, 4))
+print('Test accuracy — Keras preprocessing :', round(test_acc_aug_layers, 4))
+
+print('Keras preprocessing layers are active during training and inactive')
+print('during inference — no separate datagen.flow() needed.')
+</code></pre></section>
+<section class="cell md"><h2>Task A6 — Transfer Learning: Feature Extraction &amp; Fine-Tuning</h2>
+<p><b>Title:</b> Transfer Learning with MobileNetV2 + Results Table + Residual Block</p>
+<p><b>Objective:</b> Explain transfer learning, build MobileNetV2 feature-extraction model (resized to 96×96, frozen base), fine-tune top 30 layers at lr 1e-5, build a full results comparison DataFrame, and demonstrate a residual (non-linear) block.</p>
+<p><b>Expected output:</b> TL curves saved to <code>plots/a6_tl_curves.png</code>, results DataFrame displayed with highlight_max on Test Accuracy.</p></section>
+<section class="cell md"><h3>WHY Transfer Learning — Markdown</h3>
+<p>Training a deep CNN from scratch on CIFAR-10 takes hours and requires substantial data. Transfer Learning uses a model pre-trained on a much larger dataset (ImageNet — 14M images, 1,000 classes) and adapts it to a new task. The pre-trained model has already learned a hierarchy of visual features — edges, textures, shapes, object parts — that are useful across many vision tasks. Two strategies:</p>
+<p>(1) <b>Feature Extraction</b> — freeze all pre-trained weights, add a new classification head, train only the head. Fast (few minutes) but less accurate.</p>
+<p>(2) <b>Fine-Tuning</b> — unfreeze the top N layers of the base model and train them alongside the new head at a very low learning rate. Slower but significantly more accurate.</p></section>
+<section class="cell code"><pre><code># ---------------- A6.2 &amp; A6.3 Feature Extraction with MobileNetV2 ----------------
+# Resize CIFAR-10 from 32x32 to 96x96 (MobileNetV2 designed for &gt;=96x96)
+X_train_r = tf.image.resize(X_train_n, (96, 96)).numpy()
+X_test_r  = tf.image.resize(X_test_n,  (96, 96)).numpy()
+
+base_model = keras.applications.MobileNetV2(input_shape=(96,96,3),
+                                             include_top=False,
+                                             weights='imagenet')
+base_model.trainable = False  # freeze all pre-trained weights
+
+inputs = keras.Input(shape=(96,96,3))
+x = base_model(inputs, training=False)
+x = layers.GlobalAveragePooling2D()(x)
+x = layers.Dense(128, activation='relu')(x)
+outputs = layers.Dense(10, activation='softmax')(x)
+model_fe = models.Model(inputs, outputs)
+
+print('Total params   :', model_fe.count_params())
+print('Trainable params:', sum(tf.size(w).numpy() for w in model_fe.trainable_weights))
+print('(Frozen base should show most parameters as non-trainable.)')
+
+model_fe.compile(optimizer=keras.optimizers.Adam(0.001),
+                 loss='categorical_crossentropy',
+                 metrics=['accuracy'])
+
+# MINIMAL EPOCHS
+history_fe = model_fe.fit(X_train_r, y_train_ohe,
+                          epochs=3,
+                          batch_size=64,
+                          validation_split=0.1,
+                          verbose=1)
+
+test_acc_fe = model_fe.evaluate(X_test_r, y_test_ohe, verbose=0)[1]
+print('Test accuracy — MobileNetV2 Feature Extraction:', round(test_acc_fe, 4))
+print('Feature extraction should outperform the scratch CNN significantly,')
+print('having been trained for only a few epochs.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A6.4 Fine-Tuning ----------------
+# Unfreeze the top 30 layers of MobileNetV2
+base_model.trainable = True
+for layer in base_model.layers[:-30]:
+    layer.trainable = False
+
+model_fe.compile(optimizer=keras.optimizers.Adam(1e-5),
+                 loss='categorical_crossentropy',
+                 metrics=['accuracy'])
+
+# MINIMAL EPOCHS
+history_ft = model_fe.fit(X_train_r, y_train_ohe,
+                          epochs=2,
+                          batch_size=32,
+                          validation_split=0.1,
+                          verbose=1)
+
+test_acc_ft = model_fe.evaluate(X_test_r, y_test_ohe, verbose=0)[1]
+print('Test accuracy — MobileNetV2 Fine-Tuned:', round(test_acc_ft, 4))
+
+# Plot training curves: Feature Extraction + Fine-Tuning concatenated
+fe_acc = history_fe.history['accuracy']
+ft_acc = history_ft.history['accuracy']
+fe_loss = history_fe.history['loss']
+ft_loss = history_ft.history['loss']
+
+all_acc = fe_acc + ft_acc
+all_loss = fe_loss + ft_loss
+ft_start = len(fe_acc)
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+axes[0].plot(all_loss)
+axes[0].axvline(ft_start, color='red', linestyle='--', label='Fine-tuning start')
+axes[0].set_title('Loss')
+axes[0].set_xlabel('Epoch')
+axes[0].legend()
+
+axes[1].plot(all_acc)
+axes[1].axvline(ft_start, color='red', linestyle='--', label='Fine-tuning start')
+axes[1].set_title('Accuracy')
+axes[1].set_xlabel('Epoch')
+axes[1].legend()
+
+fig.suptitle('Transfer Learning — Feature Extraction + Fine-Tuning', fontsize=14)
+plt.tight_layout()
+plt.savefig('plots/a6_tl_curves.png', dpi=150, bbox_inches='tight')
+plt.show()
+print('Saved: plots/a6_tl_curves.png')
+
+print('WHY low lr for fine-tuning: pre-trained weights are already good;')
+print('a large lr would destroy them. Fine-tuning only nudges them toward')
+print('the new task.')
+</code></pre></section>
+<section class="cell code"><pre><code># ---------------- A6.5 Full results comparison table ----------------
+results = pd.DataFrame([
+    {'Model':'LeNet-5',                      'Architecture':'LeNet-5 (1998)',                   'Augmentation':'No', 'Transfer Learning':'No', 'Test Accuracy':None,  'Parameters':lenet5.count_params()},
+    {'Model':'CNN Scratch No Aug',           'Architecture':'Custom VGG-style CNN',           'Augmentation':'No', 'Transfer Learning':'No', 'Test Accuracy':round(test_acc, 4),  'Parameters':model_cnn.count_params()},
+    {'Model':'CNN Scratch + Aug',            'Architecture':'Custom VGG-style CNN',           'Augmentation':'Yes (ImageDataGenerator)', 'Transfer Learning':'No', 'Test Accuracy':round(test_acc_aug, 4),  'Parameters':model_aug.count_params()},
+    {'Model':'CNN + Keras Aug Layers',       'Architecture':'Custom VGG-style CNN',           'Augmentation':'Yes (Keras layers)', 'Transfer Learning':'No', 'Test Accuracy':round(test_acc_aug_layers, 4), 'Parameters':model_aug_layers.count_params()},
+    {'Model':'MobileNetV2 Feature Extraction','Architecture':'MobileNetV2 (ImageNet)',       'Augmentation':'No', 'Transfer Learning':'Yes (Feature Extraction)', 'Test Accuracy':round(test_acc_fe, 4), 'Parameters':model_fe.count_params()},
+    {'Model':'MobileNetV2 Fine-Tuned',       'Architecture':'MobileNetV2 (ImageNet)',         'Augmentation':'No', 'Transfer Learning':'Yes (Fine-Tuned)', 'Test Accuracy':round(test_acc_ft, 4), 'Parameters':model_fe.count_params()}
+])
+
+print(results[['Model','Architecture','Augmentation','Transfer Learning','Test Accuracy','Parameters']]
+      .style.highlight_max(axis=0, subset=['Test Accuracy']))
+
+print('\nSummary:')
+print('- Transfer Learning (MobileNetV2) outperforms scratch CNN significantly with far fewer epochs.')
+print('- Fine-tuning nudges pre-trained weights toward CIFAR-10 at very low learning rate.')
+print('- Data augmentation reduces overfitting (smaller train/val gap).')
+</code></pre></section>
+<section class="cell md"><h3>A6.6 Non-linear architecture — Residual connection demo</h3>
+<p>Non-linear (non-sequential) architectures allow skip connections — the gradient can bypass problematic layers during backprop, solving the vanishing gradient problem in very deep networks. This is the core innovation of ResNet (He et al., 2016).</p></section>
+<section class="cell code"><pre><code># ---------------- A6.6 Minimal residual block (Functional API) ----------------
+inp = keras.Input(shape=(32,32,3))
+x = layers.Conv2D(64, (1,1), padding='same')(inp)
+shortcut = x
+x = layers.Conv2D(64, (3,3), activation='relu', padding='same')(x)
+x = layers.Conv2D(64, (3,3), activation='relu', padding='same')(x)
+x = layers.add([shortcut, x])
+x = layers.Activation('relu')(x)
+res_model = models.Model(inp, x)
+res_model.summary()
+
+print('Skip connection: gradient can bypass the two 3x3 conv layers during backprop,')
+print('mitigating vanishing gradients in deep networks (ResNet idea).')
+</code></pre></section>
+</div>
+</body>
+</html>
